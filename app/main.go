@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math/rand"
 	"net/http"
 	"os"
 	"os/signal"
@@ -79,7 +78,7 @@ func main() {
 func loadConfig() (config, error) {
 	cfg := config{
 		port:    envOr("PORT", "8080"),
-		version: envOr("APP_VERSION", "3.0.0"),
+		version: envOr("APP_VERSION", "4.0.0"),
 		color:   envOr("DEPLOYMENT_COLOR", "blue"),
 		ready:   true,
 	}
@@ -105,12 +104,10 @@ func envOr(key, fallback string) string {
 }
 
 func newHandler(cfg config) http.Handler {
-	return newHandlerWithFailureDecision(cfg, func() bool {
-		return rand.Intn(2) == 0
-	})
+	return newHandlerWithAPIDelay(cfg, 4*time.Second)
 }
 
-func newHandlerWithFailureDecision(cfg config, shouldFail func() bool) http.Handler {
+func newHandlerWithAPIDelay(cfg config, apiDelay time.Duration) http.Handler {
 	mux := http.NewServeMux()
 	store := &orderStore{
 		orders: map[string]order{
@@ -138,7 +135,7 @@ func newHandlerWithFailureDecision(cfg config, shouldFail func() bool) http.Hand
 			"name":             "Prism canary demo",
 			"version":          cfg.version,
 			"deployment_color": cfg.color,
-			"message":          "Use /version to identify this instance. Version 3 simulates HTTP 500 failures on about half of /api/ requests.",
+			"message":          "Use /version to identify this instance. Version 4 adds a four-second delay to /api/ requests.",
 			"routes":           routeDescriptions,
 		})
 	})
@@ -208,16 +205,19 @@ func newHandlerWithFailureDecision(cfg config, shouldFail func() bool) http.Hand
 		})
 	})
 
-	return deploymentHeaders(cfg, stats.middleware(injectBusinessAPIFailures(mux, shouldFail)))
+	return deploymentHeaders(cfg, stats.middleware(delayBusinessAPI(mux, apiDelay)))
 }
 
-func injectBusinessAPIFailures(next http.Handler, shouldFail func() bool) http.Handler {
+func delayBusinessAPI(next http.Handler, delay time.Duration) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && shouldFail() {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{
-				"error": "simulated internal server error",
-			})
-			return
+		if strings.HasPrefix(r.URL.Path, "/api/") && delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-r.Context().Done():
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

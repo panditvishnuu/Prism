@@ -5,7 +5,7 @@ A small Go REST service for exercising blue/green and canary deployment workflow
 ## Run
 
 ```powershell
-$env:APP_VERSION = "3.0.0"
+$env:APP_VERSION = "4.0.0"
 $env:DEPLOYMENT_COLOR = "green"
 $env:PORT = "8080"
 go run .
@@ -18,7 +18,7 @@ Open `http://localhost:8080/`. Each response includes `X-App-Version` and `X-Dep
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `8080` | HTTP listen port (1–65535). |
-| `APP_VERSION` | `3.0.0` | Version reported by `/version` and response headers. |
+| `APP_VERSION` | `4.0.0` | Version reported by `/version` and response headers. |
 | `DEPLOYMENT_COLOR` | `blue` | Deployment label, typically `blue` or `green`. |
 | `APP_READY` | `true` | Set to `false` to make `/ready` return HTTP 503. |
 
@@ -43,7 +43,7 @@ Open `http://localhost:8080/`. Each response includes `X-App-Version` and `X-Dep
 
 The `/test/*` routes are deliberate test fixtures; do not expose them on a public production deployment.
 
-Version 3 intentionally returns HTTP 500 for approximately half of requests to `/api/*`. Health, readiness, version, metrics, and test routes are unaffected.
+Version 4 adds a fixed four-second delay to requests under `/api/`. Health, readiness, version, metrics, and test routes are unaffected. The previous version's randomized HTTP 500 behavior has been removed.
 
 The HTTP metrics are `prism_http_requests_total`, `prism_http_request_duration_seconds`, and `prism_http_requests_in_flight`. The request duration histogram uses Prometheus' default latency buckets. `prism_build_info` identifies the application version and deployment color; standard `go_*` and `process_*` metrics expose runtime and process health.
 
@@ -66,10 +66,10 @@ Run the tests with `go test ./...`.
 From the `app` directory:
 
 ```powershell
-docker build -t prism-canary:3.0.0 .
+docker build -t prism-canary:4.0.0 .
 docker run --rm -p 8080:8080 `
-  -e APP_VERSION=3.0.0 -e DEPLOYMENT_COLOR=blue `
-  prism-canary:3.0.0
+  -e APP_VERSION=4.0.0 -e DEPLOYMENT_COLOR=blue `
+  prism-canary:4.0.0
 ```
 
 The image is built as a static Linux binary and runs as a non-root user. Prometheus can scrape `http://localhost:8080/metrics`.

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDeploymentMetadataAndReadiness(t *testing.T) {
@@ -202,17 +203,22 @@ func TestUnknownRouteDoesNotReturnOverview(t *testing.T) {
 	}
 }
 
-func TestBusinessAPIFailureInjection(t *testing.T) {
-	handler := newHandlerWithFailureDecision(
-		config{version: "3.0.0", color: "blue", ready: true},
-		func() bool { return true },
+func TestBusinessAPIDelay(t *testing.T) {
+	const delay = 20 * time.Millisecond
+	handler := newHandlerWithAPIDelay(
+		config{version: "4.0.0", color: "blue", ready: true},
+		delay,
 	)
 
 	for _, path := range []string{"/api/orders", "/api/products"} {
 		response := httptest.NewRecorder()
+		start := time.Now()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
-		if response.Code != http.StatusInternalServerError {
-			t.Errorf("GET %s status = %d, want %d", path, response.Code, http.StatusInternalServerError)
+		if response.Code != http.StatusOK {
+			t.Errorf("GET %s status = %d, want %d", path, response.Code, http.StatusOK)
+		}
+		if elapsed := time.Since(start); elapsed < delay {
+			t.Errorf("GET %s took %s, want at least %s", path, elapsed, delay)
 		}
 	}
 
@@ -221,14 +227,22 @@ func TestBusinessAPIFailureInjection(t *testing.T) {
 	if health.Code != http.StatusOK {
 		t.Fatalf("GET /health status = %d, want %d", health.Code, http.StatusOK)
 	}
+}
 
-	metrics := httptest.NewRecorder()
-	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if !strings.Contains(metrics.Body.String(), `status="500"`) {
-		t.Errorf("metrics response missing simulated failures:\n%s", metrics.Body.String())
+func TestDefaultBusinessAPIDelay(t *testing.T) {
+	handler := newHandler(config{version: "4.0.0", color: "blue", ready: true})
+	response := httptest.NewRecorder()
+	start := time.Now()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/products", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET /api/products status = %d, want %d", response.Code, http.StatusOK)
+	}
+	if elapsed := time.Since(start); elapsed < 4*time.Second {
+		t.Errorf("GET /api/products took %s, want at least %s", elapsed, 4*time.Second)
 	}
 }
 
 func newHealthyTestHandler(cfg config) http.Handler {
-	return newHandlerWithFailureDecision(cfg, func() bool { return false })
+	return newHandlerWithAPIDelay(cfg, 0)
 }
