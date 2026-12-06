@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"net/http"
 	"os"
 	"os/signal"
@@ -78,7 +79,7 @@ func main() {
 func loadConfig() (config, error) {
 	cfg := config{
 		port:    envOr("PORT", "8080"),
-		version: envOr("APP_VERSION", "2.0.0"),
+		version: envOr("APP_VERSION", "3.0.0"),
 		color:   envOr("DEPLOYMENT_COLOR", "blue"),
 		ready:   true,
 	}
@@ -104,6 +105,12 @@ func envOr(key, fallback string) string {
 }
 
 func newHandler(cfg config) http.Handler {
+	return newHandlerWithFailureDecision(cfg, func() bool {
+		return rand.Intn(2) == 0
+	})
+}
+
+func newHandlerWithFailureDecision(cfg config, shouldFail func() bool) http.Handler {
 	mux := http.NewServeMux()
 	store := &orderStore{
 		orders: map[string]order{
@@ -131,7 +138,7 @@ func newHandler(cfg config) http.Handler {
 			"name":             "Prism canary demo",
 			"version":          cfg.version,
 			"deployment_color": cfg.color,
-			"message":          "Use /version to identify this instance and /api/products or /api/orders to try the sample API.",
+			"message":          "Use /version to identify this instance. Version 3 simulates HTTP 500 failures on about half of /api/ requests.",
 			"routes":           routeDescriptions,
 		})
 	})
@@ -201,7 +208,19 @@ func newHandler(cfg config) http.Handler {
 		})
 	})
 
-	return deploymentHeaders(cfg, stats.middleware(mux))
+	return deploymentHeaders(cfg, stats.middleware(injectBusinessAPIFailures(mux, shouldFail)))
+}
+
+func injectBusinessAPIFailures(next http.Handler, shouldFail func() bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && shouldFail() {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{
+				"error": "simulated internal server error",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 var routeDescriptions = []map[string]string{

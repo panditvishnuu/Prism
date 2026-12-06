@@ -10,7 +10,7 @@ import (
 )
 
 func TestDeploymentMetadataAndReadiness(t *testing.T) {
-	handler := newHandler(config{version: "2.4.1", color: "green", ready: false})
+	handler := newHealthyTestHandler(config{version: "2.4.1", color: "green", ready: false})
 
 	version := httptest.NewRecorder()
 	handler.ServeHTTP(version, httptest.NewRequest(http.MethodGet, "/version", nil))
@@ -32,7 +32,7 @@ func TestDeploymentMetadataAndReadiness(t *testing.T) {
 }
 
 func TestCreateGetAndDeleteOrder(t *testing.T) {
-	handler := newHandler(config{version: "1.0.0", color: "blue", ready: true})
+	handler := newHealthyTestHandler(config{version: "1.0.0", color: "blue", ready: true})
 	create := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(`{"product":"test-item","quantity":3}`))
 	handler.ServeHTTP(create, request)
@@ -68,7 +68,7 @@ func TestCreateGetAndDeleteOrder(t *testing.T) {
 }
 
 func TestProductCatalogEndpoints(t *testing.T) {
-	handler := newHandler(config{version: "2.0.0", color: "blue", ready: true})
+	handler := newHealthyTestHandler(config{version: "2.0.0", color: "blue", ready: true})
 
 	list := httptest.NewRecorder()
 	handler.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/products", nil))
@@ -121,7 +121,7 @@ func TestProductCatalogEndpoints(t *testing.T) {
 }
 
 func TestMetricsAndTestRoutes(t *testing.T) {
-	handler := newHandler(config{version: "1.0.0", color: "blue", ready: true})
+	handler := newHealthyTestHandler(config{version: "1.0.0", color: "blue", ready: true})
 
 	echo := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/test/echo", nil)
@@ -172,7 +172,7 @@ func TestMetricsAndTestRoutes(t *testing.T) {
 }
 
 func TestOrderValidationAndSlowRouteBounds(t *testing.T) {
-	handler := newHandler(config{version: "1.0.0", color: "blue", ready: true})
+	handler := newHealthyTestHandler(config{version: "1.0.0", color: "blue", ready: true})
 
 	invalidOrder := httptest.NewRecorder()
 	handler.ServeHTTP(invalidOrder, httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(`{"product":"","quantity":0}`)))
@@ -194,10 +194,41 @@ func TestOrderValidationAndSlowRouteBounds(t *testing.T) {
 }
 
 func TestUnknownRouteDoesNotReturnOverview(t *testing.T) {
-	handler := newHandler(config{version: "1.0.0", color: "blue", ready: true})
+	handler := newHealthyTestHandler(config{version: "1.0.0", color: "blue", ready: true})
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/unknown", nil))
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("GET /unknown status = %d, want %d", response.Code, http.StatusNotFound)
 	}
+}
+
+func TestBusinessAPIFailureInjection(t *testing.T) {
+	handler := newHandlerWithFailureDecision(
+		config{version: "3.0.0", color: "blue", ready: true},
+		func() bool { return true },
+	)
+
+	for _, path := range []string{"/api/orders", "/api/products"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusInternalServerError {
+			t.Errorf("GET %s status = %d, want %d", path, response.Code, http.StatusInternalServerError)
+		}
+	}
+
+	health := httptest.NewRecorder()
+	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if health.Code != http.StatusOK {
+		t.Fatalf("GET /health status = %d, want %d", health.Code, http.StatusOK)
+	}
+
+	metrics := httptest.NewRecorder()
+	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(metrics.Body.String(), `status="500"`) {
+		t.Errorf("metrics response missing simulated failures:\n%s", metrics.Body.String())
+	}
+}
+
+func newHealthyTestHandler(cfg config) http.Handler {
+	return newHandlerWithFailureDecision(cfg, func() bool { return false })
 }
