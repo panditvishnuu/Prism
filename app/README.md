@@ -30,7 +30,7 @@ Open `http://localhost:8080/`. Each response includes `X-App-Version` and `X-Dep
 | `GET /health` | Liveness probe. Returns 200 while the process can serve requests. |
 | `GET /ready` | Readiness probe. Returns 503 when `APP_READY=false`, allowing a deployment controller to keep an instance out of traffic. |
 | `GET /version` | Reports `APP_VERSION` and `DEPLOYMENT_COLOR`; useful for verifying traffic split and cutover. |
-| `GET /metrics` | Prometheus text-format request counter with method, matched route, and status labels. |
+| `GET /metrics` | Prometheus HTTP request counter and latency histogram, in-flight requests, build metadata, and Go/process runtime metrics. Request metrics use method, matched route, status, version, and deployment color labels. Health, readiness, and metrics scrapes are excluded from HTTP request metrics. |
 | `GET /api/orders` | Lists the in-memory sample orders. |
 | `POST /api/orders` | Creates an order from `{"product":"widget","quantity":2}`. Product is required and quantity must be positive. |
 | `GET /api/orders/{id}` | Returns one order; returns 404 if it does not exist. |
@@ -40,6 +40,8 @@ Open `http://localhost:8080/`. Each response includes `X-App-Version` and `X-Dep
 | `GET /test/error` | Deliberately returns 503 for error-rate alarms and rollback policy tests. |
 
 The `/test/*` routes are deliberate test fixtures; do not expose them on a public production deployment.
+
+The HTTP metrics are `prism_http_requests_total`, `prism_http_request_duration_seconds`, and `prism_http_requests_in_flight`. The request duration histogram uses Prometheus' default latency buckets. `prism_build_info` identifies the application version and deployment color; standard `go_*` and `process_*` metrics expose runtime and process health.
 
 ## Try it
 

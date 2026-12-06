@@ -84,16 +84,37 @@ func TestMetricsAndTestRoutes(t *testing.T) {
 		t.Fatalf("GET /test/error status = %d, want %d", failure.Code, http.StatusServiceUnavailable)
 	}
 
+	unsupportedMethod := httptest.NewRecorder()
+	handler.ServeHTTP(unsupportedMethod, httptest.NewRequest("BREW", "/api/orders", nil))
+	if unsupportedMethod.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("BREW /api/orders status = %d, want %d", unsupportedMethod.Code, http.StatusMethodNotAllowed)
+	}
+
+	health := httptest.NewRecorder()
+	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/health", nil))
+
 	metrics := httptest.NewRecorder()
 	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	for _, expected := range []string{
+		"prism_http_requests_total",
 		`route="/test/echo"`,
 		`route="/test/error"`,
 		`status="503"`,
+		`version="1.0.0"`,
+		`deployment_color="blue"`,
+		`method="OTHER"`,
+		"prism_http_request_duration_seconds_count",
+		"prism_http_requests_in_flight",
+		"prism_build_info",
+		"go_goroutines",
+		"process_cpu_seconds_total",
 	} {
 		if !strings.Contains(metrics.Body.String(), expected) {
 			t.Errorf("metrics response missing %q:\n%s", expected, metrics.Body.String())
 		}
+	}
+	if strings.Contains(metrics.Body.String(), `route="/health"`) {
+		t.Errorf("infrastructure health checks should not be counted:\n%s", metrics.Body.String())
 	}
 }
 

@@ -37,17 +37,6 @@ type orderStore struct {
 	nextID int
 }
 
-type metricKey struct {
-	method string
-	route  string
-	status int
-}
-
-type metrics struct {
-	mu       sync.Mutex
-	requests map[metricKey]uint64
-}
-
 func main() {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -114,7 +103,7 @@ func newHandler(cfg config) http.Handler {
 		},
 		nextID: 3,
 	}
-	stats := &metrics{requests: make(map[metricKey]uint64)}
+	stats := newHTTPMetrics(cfg)
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -141,7 +130,7 @@ func newHandler(cfg config) http.Handler {
 			"deployment_color": cfg.color,
 		})
 	})
-	mux.HandleFunc("GET /metrics", stats.serveHTTP)
+	mux.Handle("GET /metrics", stats.handler())
 	mux.HandleFunc("GET /api/orders", store.list)
 	mux.HandleFunc("POST /api/orders", store.create)
 	mux.HandleFunc("GET /api/orders/{id}", store.get)
@@ -178,7 +167,7 @@ func newHandler(cfg config) http.Handler {
 		})
 	})
 
-	return deploymentHeaders(cfg, requestMetrics(stats, mux))
+	return deploymentHeaders(cfg, stats.middleware(mux))
 }
 
 var routeDescriptions = []map[string]string{
@@ -186,7 +175,7 @@ var routeDescriptions = []map[string]string{
 	{"path": "/health", "purpose": "Liveness probe; confirms the process can answer requests."},
 	{"path": "/ready", "purpose": "Readiness probe; APP_READY=false makes this return 503."},
 	{"path": "/version", "purpose": "Reports version and deployment color for blue/green identification."},
-	{"path": "/metrics", "purpose": "Prometheus-style request counters labeled by method, route, and status."},
+	{"path": "/metrics", "purpose": "Prometheus HTTP request, latency, Go runtime, and process metrics."},
 	{"path": "/api/orders", "purpose": "List orders (GET) or create one (POST with product and quantity)."},
 	{"path": "/api/orders/{id}", "purpose": "Fetch one order (GET) or remove it (DELETE)."},
 	{"path": "/test/echo", "purpose": "Shows request method, path, and selected proxy/deployment headers."},
@@ -200,66 +189,6 @@ func deploymentHeaders(cfg config, next http.Handler) http.Handler {
 		w.Header().Set("X-Deployment-Color", cfg.color)
 		next.ServeHTTP(w, r)
 	})
-}
-
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusRecorder) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *statusRecorder) Write(body []byte) (int, error) {
-	if w.status == 0 {
-		w.WriteHeader(http.StatusOK)
-	}
-	return w.ResponseWriter.Write(body)
-}
-
-func requestMetrics(stats *metrics, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		recorder := &statusRecorder{ResponseWriter: w}
-		next.ServeHTTP(recorder, r)
-		route := metricRoute(r.URL.Path)
-		status := recorder.status
-		if status == 0 {
-			status = http.StatusOK
-		}
-		stats.record(metricKey{method: r.Method, route: route, status: status})
-	})
-}
-
-func metricRoute(path string) string {
-	switch path {
-	case "/", "/health", "/ready", "/version", "/metrics", "/api/orders", "/test/echo", "/test/slow", "/test/error":
-		return path
-	}
-	const orderPrefix = "/api/orders/"
-	if strings.HasPrefix(path, orderPrefix) && !strings.Contains(strings.TrimPrefix(path, orderPrefix), "/") {
-		return orderPrefix + "{id}"
-	}
-	return "unmatched"
-}
-
-func (m *metrics) record(key metricKey) {
-	m.mu.Lock()
-	m.requests[key]++
-	m.mu.Unlock()
-}
-
-func (m *metrics) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	_, _ = fmt.Fprintln(w, "# HELP prism_http_requests_total Total HTTP requests handled by this instance.")
-	_, _ = fmt.Fprintln(w, "# TYPE prism_http_requests_total counter")
-	for key, count := range m.requests {
-		_, _ = fmt.Fprintf(w, "prism_http_requests_total{method=%q,route=%q,status=%q} %d\n",
-			key.method, key.route, strconv.Itoa(key.status), count)
-	}
 }
 
 func (s *orderStore) list(w http.ResponseWriter, r *http.Request) {
