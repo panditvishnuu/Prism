@@ -31,6 +31,15 @@ type order struct {
 	Status   string `json:"status"`
 }
 
+type product struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	PriceCents  int    `json:"price_cents"`
+	InStock     int    `json:"in_stock"`
+}
+
 type orderStore struct {
 	mu     sync.RWMutex
 	orders map[string]order
@@ -69,7 +78,7 @@ func main() {
 func loadConfig() (config, error) {
 	cfg := config{
 		port:    envOr("PORT", "8080"),
-		version: envOr("APP_VERSION", "1.0.0"),
+		version: envOr("APP_VERSION", "2.0.0"),
 		color:   envOr("DEPLOYMENT_COLOR", "blue"),
 		ready:   true,
 	}
@@ -103,6 +112,18 @@ func newHandler(cfg config) http.Handler {
 		},
 		nextID: 3,
 	}
+	products := []product{
+		{
+			ID: "sample-widget", Name: "Sample Widget",
+			Description: "A versatile widget for everyday tasks.",
+			Category:    "widgets", PriceCents: 1299, InStock: 24,
+		},
+		{
+			ID: "sample-gadget", Name: "Sample Gadget",
+			Description: "A compact gadget for more specialized work.",
+			Category:    "gadgets", PriceCents: 2450, InStock: 8,
+		},
+	}
 	stats := newHTTPMetrics(cfg)
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +131,7 @@ func newHandler(cfg config) http.Handler {
 			"name":             "Prism canary demo",
 			"version":          cfg.version,
 			"deployment_color": cfg.color,
-			"message":          "Use /version to identify this instance and /api/orders to try the sample API.",
+			"message":          "Use /version to identify this instance and /api/products or /api/orders to try the sample API.",
 			"routes":           routeDescriptions,
 		})
 	})
@@ -135,6 +156,19 @@ func newHandler(cfg config) http.Handler {
 	mux.HandleFunc("POST /api/orders", store.create)
 	mux.HandleFunc("GET /api/orders/{id}", store.get)
 	mux.HandleFunc("DELETE /api/orders/{id}", store.delete)
+	mux.HandleFunc("GET /api/products", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"products": products, "count": len(products)})
+	})
+	mux.HandleFunc("GET /api/products/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		for _, item := range products {
+			if item.ID == id {
+				writeJSON(w, http.StatusOK, item)
+				return
+			}
+		}
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "product not found"})
+	})
 	mux.HandleFunc("GET /test/echo", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"method": r.Method,
@@ -178,6 +212,8 @@ var routeDescriptions = []map[string]string{
 	{"path": "/metrics", "purpose": "Prometheus HTTP request, latency, Go runtime, and process metrics."},
 	{"path": "/api/orders", "purpose": "List orders (GET) or create one (POST with product and quantity)."},
 	{"path": "/api/orders/{id}", "purpose": "Fetch one order (GET) or remove it (DELETE)."},
+	{"path": "/api/products", "purpose": "List the available products and their details."},
+	{"path": "/api/products/{id}", "purpose": "Fetch details for one product; returns 404 if it does not exist."},
 	{"path": "/test/echo", "purpose": "Shows request method, path, and selected proxy/deployment headers."},
 	{"path": "/test/slow?ms=500", "purpose": "Adds bounded latency for timeout and latency-shift testing."},
 	{"path": "/test/error", "purpose": "Always returns 503 to exercise error-rate and rollback policies."},

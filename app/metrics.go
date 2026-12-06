@@ -142,13 +142,17 @@ func isInfrastructureEndpoint(path string) bool {
 
 func metricRoute(path string) string {
 	switch path {
-	case "/", "/health", "/ready", "/version", "/metrics", "/api/orders",
+	case "/", "/health", "/ready", "/version", "/metrics", "/api/orders", "/api/products",
 		"/test/echo", "/test/slow", "/test/error":
 		return path
 	}
 	const orderPrefix = "/api/orders/"
 	if strings.HasPrefix(path, orderPrefix) && !strings.Contains(strings.TrimPrefix(path, orderPrefix), "/") {
 		return orderPrefix + "{id}"
+	}
+	const productPrefix = "/api/products/"
+	if strings.HasPrefix(path, productPrefix) && !strings.Contains(strings.TrimPrefix(path, productPrefix), "/") {
+		return productPrefix + "{id}"
 	}
 	return "unmatched"
 }

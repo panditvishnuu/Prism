@@ -67,6 +67,59 @@ func TestCreateGetAndDeleteOrder(t *testing.T) {
 	}
 }
 
+func TestProductCatalogEndpoints(t *testing.T) {
+	handler := newHandler(config{version: "2.0.0", color: "blue", ready: true})
+
+	list := httptest.NewRecorder()
+	handler.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/products", nil))
+	if list.Code != http.StatusOK {
+		t.Fatalf("GET /api/products status = %d, want %d", list.Code, http.StatusOK)
+	}
+
+	var catalog struct {
+		Products []product `json:"products"`
+		Count    int       `json:"count"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &catalog); err != nil {
+		t.Fatalf("decode product catalog: %v", err)
+	}
+	if catalog.Count != 2 || len(catalog.Products) != catalog.Count {
+		t.Fatalf("unexpected product catalog count: %+v", catalog)
+	}
+
+	detail := httptest.NewRecorder()
+	handler.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/api/products/sample-widget", nil))
+	if detail.Code != http.StatusOK {
+		t.Fatalf("GET product status = %d, want %d", detail.Code, http.StatusOK)
+	}
+	var item product
+	if err := json.Unmarshal(detail.Body.Bytes(), &item); err != nil {
+		t.Fatalf("decode product details: %v", err)
+	}
+	if item.ID != "sample-widget" || item.Name != "Sample Widget" || item.PriceCents != 1299 || item.InStock < 1 {
+		t.Fatalf("unexpected product details: %+v", item)
+	}
+
+	missing := httptest.NewRecorder()
+	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/products/unknown", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("GET missing product status = %d, want %d", missing.Code, http.StatusNotFound)
+	}
+
+	metrics := httptest.NewRecorder()
+	handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, expected := range []string{
+		`route="/api/products"`,
+		`route="/api/products/{id}"`,
+		`status="404"`,
+		`version="2.0.0"`,
+	} {
+		if !strings.Contains(metrics.Body.String(), expected) {
+			t.Errorf("metrics response missing %q:\n%s", expected, metrics.Body.String())
+		}
+	}
+}
+
 func TestMetricsAndTestRoutes(t *testing.T) {
 	handler := newHandler(config{version: "1.0.0", color: "blue", ready: true})
 
