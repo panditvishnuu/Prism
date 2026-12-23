@@ -1,6 +1,6 @@
 import { check } from "k6";
 
-export const BASE_URL = (__ENV.BASE_URL || "http://localhost:8080").replace(/\/+$/, "");
+export const BASE_URL = (__ENV.BASE_URL || "http://localhost:8081").replace(/\/+$/, "");
 
 export function checkStatus(response, expectedStatus, name) {
   return check(response, {
