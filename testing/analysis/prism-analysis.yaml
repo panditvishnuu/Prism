@@ -1,0 +1,98 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+
+metadata:
+  name: prism-health-analysis
+  namespace: prism
+
+spec:
+  args:
+    - name: service-name
+
+  metrics:
+    # 1. Request Volume
+    - name: request-volume
+      initialDelay: 120s
+      interval: 30s
+      count: 5
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] >= 100"
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            sum(
+              increase(prism_http_requests_total{
+                namespace="prism",
+                service="{{args.service-name}}"
+              }[2m])
+            ) or vector(0)
+
+    # 2. Success Rate
+    - name: success-rate
+      initialDelay: 120s
+      interval: 30s
+      count: 5
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] >= 0.99"
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(prism_http_requests_total{
+                namespace="prism",
+                service="{{args.service-name}}",
+                status=~"2..|3.."
+              }[2m])) or vector(0)
+            )
+            /
+            sum(rate(prism_http_requests_total{
+              namespace="prism",
+              service="{{args.service-name}}"
+            }[2m]))
+
+    # 3. Error Rate
+    - name: error-rate
+      initialDelay: 120s
+      interval: 30s
+      count: 5
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] <= 0.01"
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(prism_http_requests_total{
+                namespace="prism",
+                service="{{args.service-name}}",
+                status=~"5.."
+              }[2m])) or vector(0)
+            )
+            /
+            sum(rate(prism_http_requests_total{
+              namespace="prism",
+              service="{{args.service-name}}"
+            }[2m]))
+
+    # 4. P95 Latency
+    - name: p95-latency
+      initialDelay: 120s
+      interval: 30s
+      count: 5
+      failureLimit: 0
+      successCondition: "len(result) == 1 && result[0] <= 0.3"
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(prism_http_request_duration_seconds_bucket{
+                  namespace="prism",
+                  service="{{args.service-name}}"
+                }[2m])
+              )
+            )

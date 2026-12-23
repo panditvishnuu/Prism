@@ -1,0 +1,70 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: prism
+  namespace: prism
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: prism-rollout
+  strategy:
+    blueGreen:
+      activeService: prism-active
+      previewService: prism-preview
+      autoPromotionEnabled: true
+      scaleDownDelaySeconds: 600
+      prePromotionAnalysis:
+        templates:
+          - templateName: prism-health-analysis
+        args:
+          - name: service-name
+            value: prism-preview
+      postPromotionAnalysis:
+        templates:
+          - templateName: prism-health-analysis
+        args:
+          - name: service-name
+            value: prism-active
+  template:
+    metadata:
+      labels:
+        app: prism-rollout
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: prism
+          image: 240783391682.dkr.ecr.ap-south-1.amazonaws.com/prism/prism-ecr:prism-v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              memory: 64Mi
+              cpu: 250m
+            limits:
+              memory: 128Mi
+              cpu: 500m
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
