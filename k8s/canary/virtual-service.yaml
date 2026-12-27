@@ -1,0 +1,26 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: prism-virtualservice
+  namespace: prism
+spec:
+  hosts:
+    - prism-canary-service.prism.svc.cluster.local
+
+  gateways:
+    - mesh
+
+  http:
+    - name: primary
+      route:
+        - destination:
+            host: prism-stable.prism.svc.cluster.local
+            port:
+              number: 8080
+          weight: 100
+
+        - destination:
+            host: prism-canary.prism.svc.cluster.local
+            port:
+              number: 8080
+          weight: 0
