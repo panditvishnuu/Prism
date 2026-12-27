@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prism-load-script
+  namespace: prism
+data:
+  test.js: |
+    import http from 'k6/http';
+
+    export const options = {
+      scenarios: {
+        continuous_traffic: {
+          executor: 'constant-arrival-rate',
+          rate: 50,
+          timeUnit: '1s',
+          duration: '45m',
+          preAllocatedVUs: 30,
+          maxVUs: 100,
+        },
+      },
+    };
+
+    export default function () {
+      http.get(
+        'http://prism-canary-service.prism.svc.cluster.local:8080/'
+      );
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prism-load-generator
+  namespace: prism
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prism-load-generator
+  template:
+    metadata:
+      labels:
+        app: prism-load-generator
+    spec:
+      containers:
+        - name: k6
+          image: grafana/k6:latest
+          command: ["k6", "run", "/scripts/test.js"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+      volumes:
+        - name: script
+          configMap:
+            name: prism-load-script
