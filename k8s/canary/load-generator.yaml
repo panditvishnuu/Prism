@@ -22,7 +22,7 @@ data:
 
     export default function () {
       http.get(
-        'http://prism-canary-service.prism.svc.cluster.local:8080/'
+        'http://prism-canary-service.prism.svc.cluster.local:8080/api/orders'
       );
     }
 
